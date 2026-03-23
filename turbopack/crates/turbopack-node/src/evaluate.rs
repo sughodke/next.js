@@ -12,7 +12,7 @@ use serde_json::Value as JsonValue;
 use turbo_rcstr::{RcStr, rcstr};
 use turbo_tasks::{
     Completion, Effects, FxIndexMap, NonLocalValue, OperationVc, PrettyPrintError, ReadRef,
-    ResolvedVc, TaskInput, TryJoinIterExt, Vc, duration_span, fxindexmap, get_effects,
+    ResolvedVc, TaskInput, TryJoinIterExt, Vc, duration_span, fxindexmap, take_effects,
     trace::TraceRawVcs,
 };
 use turbo_tasks_env::{EnvMap, ProcessEnv};
@@ -198,7 +198,7 @@ async fn emit_evaluate_pool_assets_with_effects_operation(
 ) -> Result<Vc<EmittedEvaluatePoolAssetsWithEffects>> {
     let operation = emit_evaluate_pool_assets_operation(entries, chunking_context, module_graph);
     let assets = operation.read_strongly_consistent().await?;
-    let effects = Arc::new(get_effects(operation).await?);
+    let effects = Arc::new(take_effects(operation).await?);
     Ok(EmittedEvaluatePoolAssetsWithEffects { assets, effects }.cell())
 }
 

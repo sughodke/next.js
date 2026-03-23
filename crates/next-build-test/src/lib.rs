@@ -13,7 +13,7 @@ use next_api::{
     route::{Endpoint, EndpointOutputPaths, Route, endpoint_write_to_disk},
 };
 use turbo_rcstr::{RcStr, rcstr};
-use turbo_tasks::{ReadConsistency, ResolvedVc, TransientInstance, TurboTasks, Vc, get_effects};
+use turbo_tasks::{ReadConsistency, ResolvedVc, TransientInstance, TurboTasks, Vc, take_effects};
 use turbo_tasks_backend::{NoopBackingStorage, TurboTasksBackend};
 use turbo_tasks_malloc::TurboMalloc;
 
@@ -250,7 +250,7 @@ async fn endpoint_write_to_disk_with_effects(
 ) -> Result<Vc<EndpointOutputPaths>> {
     let op = endpoint_write_to_disk_operation(endpoint);
     let result = op.resolve_strongly_consistent().await?;
-    get_effects(op).await?.apply().await?;
+    take_effects(op).await?.apply().await?;
     Ok(*result)
 }
 
