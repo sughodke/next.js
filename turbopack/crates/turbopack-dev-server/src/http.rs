@@ -11,8 +11,8 @@ use hyper::{
 };
 use mime::Mime;
 use turbo_tasks::{
-    CollectiblesSource, OperationVc, ReadRef, ResolvedVc, TransientInstance, Vc, apply_effects,
-    util::SharedError,
+    CollectiblesSource, Effects, OperationVc, ReadRef, ResolvedVc, TransientInstance, Vc,
+    take_effects, util::SharedError,
 };
 use turbo_tasks_bytes::Bytes;
 use turbo_tasks_fs::FileContent;
@@ -71,6 +71,24 @@ async fn get_from_source_operation(
     )
 }
 
+#[turbo_tasks::value(serialization = "none")]
+struct GetFromSourceResultWithEffects {
+    result: ResolvedVc<GetFromSourceResult>,
+    effects: Effects,
+}
+
+/// Wraps [`get_from_source_operation`] to capture effects alongside the result.
+#[turbo_tasks::function(operation)]
+async fn get_from_source_with_effects_operation(
+    source_op: OperationVc<Box<dyn ContentSource>>,
+    request: TransientInstance<SourceRequest>,
+) -> Result<Vc<GetFromSourceResultWithEffects>> {
+    let op = get_from_source_operation(source_op, request);
+    let result = op.resolve_strongly_consistent().await?;
+    let effects = take_effects(op).await?;
+    Ok(GetFromSourceResultWithEffects { result, effects }.cell())
+}
+
 /// Processes an HTTP request within a given content source and returns the
 /// response.
 pub async fn process_request_with_content_source(
@@ -83,20 +101,21 @@ pub async fn process_request_with_content_source(
 )> {
     let original_path = request.uri().path().to_string();
     let request = http_request_to_source_request(request).await?;
-    let result_op = get_from_source_operation(source, TransientInstance::new(request));
-    let resolved_result = result_op.resolve_strongly_consistent().await?;
-    apply_effects(result_op).await?;
+    let wrapper_op =
+        get_from_source_with_effects_operation(source, TransientInstance::new(request));
+    let result_with_effects = wrapper_op.read_strongly_consistent().await?;
+    result_with_effects.effects.apply().await?;
     let side_effects: AutoSet<ResolvedVc<Box<dyn ContentSourceSideEffect>>> =
-        result_op.peek_collectibles();
+        wrapper_op.peek_collectibles();
     handle_issues(
-        result_op,
+        wrapper_op,
         issue_reporter,
         IssueSeverity::Fatal,
         Some(&original_path),
         Some("get_from_source_operation"),
     )
     .await?;
-    match &*resolved_result.await? {
+    match &*result_with_effects.result.await? {
         GetFromSourceResult::Static {
             content,
             status_code,

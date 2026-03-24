@@ -178,7 +178,8 @@ impl EffectInstance {
 #[turbo_tasks::value_impl]
 impl EffectCollectible for EffectInstance {}
 
-/// Emits an effect to be applied. The effect is executed once `apply_effects` is called.
+/// Emits an effect to be applied. The effect is executed once [`Effects::apply`] is called (see
+/// [`take_effects`]).
 ///
 /// The effect will only executed once. The effect is executed outside of the current task
 /// and can't read any Vcs. These need to be read before. ReadRefs can be passed into the effect.
@@ -387,7 +388,7 @@ impl ApplyEffectsContext {
 
 #[cfg(test)]
 mod tests {
-    use crate::{CollectiblesSource, apply_effects, take_effects};
+    use crate::{CollectiblesSource, Effects, take_effects};
 
     #[test]
     #[allow(dead_code)]

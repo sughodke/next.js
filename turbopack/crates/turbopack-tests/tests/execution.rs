@@ -14,8 +14,8 @@ use serde::Deserialize;
 use tracing_subscriber::{Registry, layer::SubscriberExt, util::SubscriberInitExt};
 use turbo_rcstr::{RcStr, rcstr};
 use turbo_tasks::{
-    Completion, NonLocalValue, OperationVc, ResolvedVc, TaskInput, TurboTasks, Vc, apply_effects,
-    debug::ValueDebugFormat, fxindexmap, trace::TraceRawVcs,
+    Completion, Effects, NonLocalValue, OperationVc, ResolvedVc, TaskInput, TurboTasks, Vc,
+    debug::ValueDebugFormat, fxindexmap, take_effects, trace::TraceRawVcs,
 };
 use turbo_tasks_backend::{BackendOptions, TurboTasksBackend, noop_backing_storage};
 use turbo_tasks_env::CommandLineProcessEnv;
@@ -214,27 +214,38 @@ async fn run(resource: PathBuf, snapshot_mode: IssueSnapshotMode) -> Result<JsRe
     ));
 
     tt.run_once(async move {
-        let emit_op = run_inner_operation(resource.to_str().unwrap().into(), snapshot_mode);
-        let result = emit_op.read_strongly_consistent().owned().await?;
-        apply_effects(emit_op).await?;
+        let result_with_effects =
+            run_inner_operation(resource.to_str().unwrap().into(), snapshot_mode)
+                .read_strongly_consistent()
+                .await?;
+        result_with_effects.effects.apply().await?;
 
-        Ok(result)
+        Ok(result_with_effects.result.clone())
     })
     .await
+}
+
+#[turbo_tasks::value(serialization = "none")]
+struct JsResultWithEffects {
+    result: JsResult,
+    effects: Effects,
 }
 
 #[turbo_tasks::function(operation)]
 async fn run_inner_operation(
     resource: RcStr,
     snapshot_mode: IssueSnapshotMode,
-) -> Result<Vc<JsResult>> {
+) -> Result<Vc<JsResultWithEffects>> {
     let prepared_test = prepare_test(resource).to_resolved().await?;
     let run_result_op = run_test_operation(prepared_test);
     if snapshot_mode == IssueSnapshotMode::Snapshots {
         snapshot_issues(*prepared_test, run_result_op).await?;
     }
 
-    Ok(*run_result_op.connect().await?.js_result)
+    let result = (*run_result_op.connect().await?.js_result.await?).clone();
+    let effects = take_effects(run_result_op).await?;
+
+    Ok(JsResultWithEffects { result, effects }.cell())
 }
 
 #[derive(
